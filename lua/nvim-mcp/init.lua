@@ -1,185 +1,142 @@
 -- nvim-mcp: Neovim plugin for MCP integration
 --
--- Creates a per-project socket in .nvim/ directory for MCP server connection.
--- The socket is automatically started when nvim opens in a directory with .nvim/
--- or when explicitly enabled.
+-- Provides AI assistants with structured access to Neovim via MCP.
+-- Submodules are lazy-loaded on first access.
+--
+-- Usage:
+--   local nvim_mcp = require('nvim-mcp')
+--   nvim_mcp.mcp.start()           -- Start MCP socket
+--   nvim_mcp.explainer.play('id')  -- Play an explanation
 
 local M = {}
 
---- Default configuration
-M.config = {
-  -- Directory name for nvim project files (relative to project root)
-  nvim_dir = ".nvim",
-  -- Socket filename
-  socket_name = "nvim.sock",
-  -- Auto-start socket if .nvim/ directory exists
-  auto_start = true,
-  -- Create .nvim/ directory if it doesn't exist (when manually calling setup)
-  auto_create_dir = false,
-  -- Show notifications
-  notify = true,
+---@class NvimMcp
+---@field mcp NvimMcpMcp MCP socket management
+---@field explainer NvimMcpExplainer Code explanations (DES-001)
+
+-- Submodules (lazy-loaded on first access)
+local submodules = {
+  mcp = 'nvim-mcp.mcp',
+  explainer = 'nvim-mcp.explainer',
 }
 
---- Current socket path (nil if not listening)
-M.socket_path = nil
-
---- Get the project root (directory where .nvim/ exists or cwd)
----@return string
-local function get_project_root()
-  -- Look for .nvim directory walking up from cwd
-  local cwd = vim.fn.getcwd()
-  local dir = cwd
-
-  while dir ~= "/" do
-    if vim.fn.isdirectory(dir .. "/" .. M.config.nvim_dir) == 1 then
-      return dir
+-- Lazy-load submodules via metatable
+setmetatable(M, {
+  __index = function(t, key)
+    if submodules[key] then
+      -- Load and cache the submodule
+      t[key] = require(submodules[key])
+      return t[key]
     end
-    dir = vim.fn.fnamemodify(dir, ":h")
-  end
+  end,
+})
 
-  -- Fall back to cwd
-  return cwd
-end
+--- Setup the plugin with user configuration
+---@param opts? NvimMcpConfig
+function M.setup(opts)
+  local config = require('nvim-mcp.config')
+  local ok, err = config.setup(opts)
 
---- Get the socket path for the current project
----@return string
-local function get_socket_path()
-  local root = get_project_root()
-  return root .. "/" .. M.config.nvim_dir .. "/" .. M.config.socket_name
-end
-
---- Check if .nvim directory exists in project
----@return boolean
-local function nvim_dir_exists()
-  local root = get_project_root()
-  return vim.fn.isdirectory(root .. "/" .. M.config.nvim_dir) == 1
-end
-
---- Start the MCP socket listener
----@return boolean success
-function M.start()
-  if M.socket_path then
-    if M.config.notify then
-      vim.notify("nvim-mcp: Already listening on " .. M.socket_path, vim.log.levels.WARN)
-    end
-    return false
-  end
-
-  local socket_path = get_socket_path()
-  local nvim_dir = vim.fn.fnamemodify(socket_path, ":h")
-
-  -- Create .nvim directory if needed
-  if vim.fn.isdirectory(nvim_dir) == 0 then
-    if M.config.auto_create_dir then
-      vim.fn.mkdir(nvim_dir, "p")
-    else
-      if M.config.notify then
-        vim.notify("nvim-mcp: " .. nvim_dir .. " does not exist. Create it or set auto_create_dir = true", vim.log.levels.ERROR)
-      end
-      return false
-    end
-  end
-
-  -- Remove stale socket if it exists
-  if vim.fn.filereadable(socket_path) == 1 or vim.fn.getftype(socket_path) == "socket" then
-    vim.fn.delete(socket_path)
-  end
-
-  -- Start listening
-  local ok, err = pcall(vim.fn.serverstart, socket_path)
   if not ok then
-    if M.config.notify then
-      vim.notify("nvim-mcp: Failed to start socket: " .. tostring(err), vim.log.levels.ERROR)
-    end
-    return false
-  end
-
-  -- Set restrictive permissions (owner only)
-  vim.fn.system({ "chmod", "600", socket_path })
-
-  M.socket_path = socket_path
-
-  if M.config.notify then
-    vim.notify("nvim-mcp: Listening on " .. socket_path, vim.log.levels.INFO)
-  end
-
-  return true
-end
-
---- Stop the MCP socket listener
-function M.stop()
-  if not M.socket_path then
-    if M.config.notify then
-      vim.notify("nvim-mcp: Not currently listening", vim.log.levels.WARN)
-    end
     return
   end
 
-  pcall(vim.fn.serverstop, M.socket_path)
-  vim.fn.delete(M.socket_path)
-
-  if M.config.notify then
-    vim.notify("nvim-mcp: Stopped listening on " .. M.socket_path, vim.log.levels.INFO)
-  end
-
-  M.socket_path = nil
-end
-
---- Get current status
----@return table
-function M.status()
-  return {
-    listening = M.socket_path ~= nil,
-    socket_path = M.socket_path,
-    project_root = get_project_root(),
-    nvim_dir_exists = nvim_dir_exists(),
-  }
-end
-
---- Setup the plugin
----@param opts table|nil Configuration options
-function M.setup(opts)
-  -- Merge user config
-  if opts then
-    M.config = vim.tbl_deep_extend("force", M.config, opts)
-  end
-
   -- Create user commands
-  vim.api.nvim_create_user_command("McpStart", function()
-    M.start()
-  end, { desc = "Start MCP socket listener" })
+  M.setup_commands()
 
-  vim.api.nvim_create_user_command("McpStop", function()
-    M.stop()
-  end, { desc = "Stop MCP socket listener" })
+  -- Setup keymaps if configured
+  M.setup_keymaps()
 
-  vim.api.nvim_create_user_command("McpStatus", function()
-    local status = M.status()
-    if status.listening then
-      print("nvim-mcp: Listening on " .. status.socket_path)
-    else
-      print("nvim-mcp: Not listening")
+  -- Auto-start MCP socket if configured and .nvim/ exists
+  if config.options.mcp.auto_start then
+    local socket = require('nvim-mcp.mcp.socket')
+    if socket.nvim_dir_exists() then
+      -- Defer to avoid blocking startup
+      vim.defer_fn(function()
+        M.mcp.start()
+      end, 10)
     end
-    print("  Project root: " .. status.project_root)
-    print("  .nvim/ exists: " .. tostring(status.nvim_dir_exists))
-  end, { desc = "Show MCP socket status" })
+  end
+end
 
-  -- Auto-cleanup on exit
-  vim.api.nvim_create_autocmd("VimLeavePre", {
-    group = vim.api.nvim_create_augroup("nvim-mcp", { clear = true }),
-    callback = function()
-      if M.socket_path then
-        vim.fn.delete(M.socket_path)
+--- Setup user commands
+function M.setup_commands()
+  vim.api.nvim_create_user_command('ExplainerNext', function()
+    M.explainer.next()
+  end, { desc = 'Go to next explainer step' })
+
+  vim.api.nvim_create_user_command('ExplainerPrev', function()
+    M.explainer.prev()
+  end, { desc = 'Go to previous explainer step' })
+
+  vim.api.nvim_create_user_command('ExplainerStop', function()
+    M.explainer.stop()
+  end, { desc = 'Stop the explainer' })
+
+  vim.api.nvim_create_user_command('ExplainerPick', function()
+    local list = M.explainer.list()
+    local picker = require('nvim-mcp.explainer.ui.picker')
+    picker.show(list)
+  end, { desc = 'Pick an explanation to play' })
+
+  vim.api.nvim_create_user_command('ExplainerPlay', function(cmd_opts)
+    if cmd_opts.args and cmd_opts.args ~= '' then
+      M.explainer.play(cmd_opts.args)
+    else
+      -- No arg provided, show picker
+      local list = M.explainer.list()
+      local picker = require('nvim-mcp.explainer.ui.picker')
+      picker.show(list)
+    end
+  end, {
+    desc = 'Play an explanation by ID',
+    nargs = '?',
+    complete = function()
+      local list = M.explainer.list()
+      local ids = {}
+      for _, exp in ipairs(list) do
+        table.insert(ids, exp.id)
       end
+      return ids
     end,
   })
+end
 
-  -- Auto-start if enabled and .nvim/ exists
-  if M.config.auto_start and nvim_dir_exists() then
-    -- Defer to avoid issues during startup
-    vim.defer_fn(function()
-      M.start()
-    end, 100)
+--- Setup keymaps based on config
+function M.setup_keymaps()
+  local config = require('nvim-mcp.config')
+  local keymaps = config.options.explainer.keymaps
+
+  if keymaps == false then
+    return
+  end
+
+  local opts = { silent = true }
+
+  if keymaps.next then
+    vim.keymap.set('n', keymaps.next, function()
+      M.explainer.next()
+    end, vim.tbl_extend('force', opts, { desc = 'Explainer: next step' }))
+  end
+
+  if keymaps.prev then
+    vim.keymap.set('n', keymaps.prev, function()
+      M.explainer.prev()
+    end, vim.tbl_extend('force', opts, { desc = 'Explainer: prev step' }))
+  end
+
+  if keymaps.stop then
+    vim.keymap.set('n', keymaps.stop, function()
+      M.explainer.stop()
+    end, vim.tbl_extend('force', opts, { desc = 'Explainer: stop' }))
+  end
+
+  if keymaps.pick then
+    vim.keymap.set('n', keymaps.pick, function()
+      local list = M.explainer.list()
+      local picker = require('nvim-mcp.explainer.ui.picker')
+      picker.show(list)
+    end, vim.tbl_extend('force', opts, { desc = 'Explainer: pick' }))
   end
 end
 

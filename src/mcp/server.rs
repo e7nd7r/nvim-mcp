@@ -57,7 +57,11 @@ impl NvimMcpServer {
 
     /// Build the combined tool router from all tool modules.
     fn tool_router() -> ToolRouter<Self> {
-        Self::execute_tools() + Self::buffer_tools() + Self::dap_tools() + Self::client_tools()
+        Self::execute_tools()
+            + Self::buffer_tools()
+            + Self::dap_tools()
+            + Self::client_tools()
+            + Self::explainer_tools()
     }
 }
 
@@ -102,6 +106,50 @@ impl ServerHandler for NvimMcpServer {
 - **dap_eval**: Evaluate expression in debug context
 - **dap_repl_open**: Open DAP REPL
 - **dap_list_configs**: List available debug configurations
+
+## Explainer Tools (Replayable Code Explanations)
+
+Create and play back step-by-step code explanations with highlighted code regions.
+
+- **explainer_list**: List all available explanations
+- **explainer_create**: Create and save a new explanation
+- **explainer_get**: Get explanation details (full or specific step)
+- **explainer_play**: Open explanation UI at a specific step
+- **explainer_step**: Navigate next/prev in current explanation
+- **explainer_stop**: Stop playback and close UI
+- **explainer_state**: Get current playback state
+- **explainer_delete**: Delete an explanation
+
+### Explanation JSON Format
+
+```json
+{
+  "id": "unique-id",
+  "title": "My Explanation",
+  "steps": [
+    {
+      "title": "Step 1",
+      "content": "Markdown content...",
+      "markers": [
+        {
+          "file": "src/main.rs",
+          "start_line": 10,
+          "end_line": 15,
+          "highlight_type": "primary"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Rendered Content Support
+
+The explanation panel renders **GitHub-flavored markdown** with full support for:
+- Headers, bold, italic, lists, blockquotes
+- Fenced code blocks with syntax highlighting
+- **Mermaid diagrams** (use fenced code block with 'mermaid' language)
+- Tables, task lists, and inline code
 
 ## Connection
 
