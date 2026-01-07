@@ -62,6 +62,7 @@ impl NvimMcpServer {
             + Self::dap_tools()
             + Self::client_tools()
             + Self::explainer_tools()
+            + Self::chunker_tools()
     }
 }
 

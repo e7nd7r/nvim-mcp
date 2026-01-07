@@ -24,3 +24,6 @@ color-eyre = "0.6"
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Embeddings (for chunker experiment)
+raggy = { git = "https://github.com/e7nd7r/raggy", features = ["fastembed"] }

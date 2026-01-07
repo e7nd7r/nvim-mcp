@@ -1,2 +1,8 @@
 /target
 .nvim/
+
+# Embedding model cache
+.fastembed_cache/
+
+# Chunker output
+chunker-output.json
