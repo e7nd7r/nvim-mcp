@@ -11,6 +11,7 @@ mod execute;
 mod hook;
 mod mcp;
 mod send;
+mod shell_parser;
 mod wait_approve;
 
 pub use app::App;
