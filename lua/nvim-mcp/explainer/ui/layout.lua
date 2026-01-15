@@ -85,6 +85,9 @@ local function render_explanation(data)
   end
 
   local bufnr = M.explanation_split.bufnr
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
   local ns = vim.api.nvim_create_namespace('nvim-mcp-explanation')
 
   vim.bo[bufnr].modifiable = true
@@ -239,6 +242,9 @@ local function render_steps(data)
   end
 
   local bufnr = M.steps_split.bufnr
+  if not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
 
   vim.bo[bufnr].modifiable = true
 
