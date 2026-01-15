@@ -1,0 +1,6 @@
+# nvim-mcp project configuration
+# Empty patterns - inherits all rules from global config (~/.config/nvim-mcp/config.toml)
+
+[patterns]
+auto = []
+interactive = []

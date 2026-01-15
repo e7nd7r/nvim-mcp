@@ -1,8 +1,11 @@
 //! Configuration management
 //!
-//! Loads TOML config from (user has priority):
-//! 1. Project: .nvim/config.toml
-//! 2. User: ~/.config/nvim-mcp/config.toml (priority)
+//! Loads TOML config from two levels (project extends global):
+//! 1. Global: ~/.config/nvim-mcp/config.toml (base rules)
+//! 2. Project: .nvim/config.toml (extends global with project-specific rules)
+//!
+//! Patterns are merged (both global and project patterns apply).
+//! Hook settings: project overrides global if specified.
 
 use color_eyre::eyre::Result;
 use serde::Deserialize;
@@ -49,28 +52,23 @@ impl Default for HookConfig {
 }
 
 impl Config {
-    /// Load configuration from project and user config files
-    /// User config has priority (values override project config)
+    /// Load configuration from global and project config files
+    /// Global config provides base rules, project config extends them
     pub fn load() -> Result<Self> {
         let mut config = Config::default();
 
-        // Load project config first
+        // Load global/user config first (base rules)
+        if let Some(path) = Self::global_config_path() {
+            if let Ok(global_config) = Self::load_file(&path) {
+                config.merge(global_config);
+            }
+        }
+
+        // Load project config (extends global with project-specific rules)
         if let Some(path) = Self::find_project_config() {
             if let Ok(project_config) = Self::load_file(&path) {
                 config.merge(project_config);
             }
-        }
-
-        // Load user config (priority)
-        if let Some(path) = Self::user_config_path() {
-            if let Ok(user_config) = Self::load_file(&path) {
-                config.merge(user_config);
-            }
-        }
-
-        // Use defaults if no patterns found
-        if config.patterns.auto.is_empty() && config.patterns.interactive.is_empty() {
-            config.patterns = Self::default_patterns();
         }
 
         Ok(config)
@@ -94,8 +92,16 @@ impl Config {
         }
     }
 
-    /// User config path: ~/.config/nvim-mcp/config.toml
-    fn user_config_path() -> Option<PathBuf> {
+    /// Global config path: ~/.config/nvim-mcp/config.toml (XDG) or platform config dir
+    fn global_config_path() -> Option<PathBuf> {
+        // Prefer XDG config location (~/.config) on all platforms
+        if let Some(home) = dirs::home_dir() {
+            let xdg_path = home.join(".config").join("nvim-mcp").join("config.toml");
+            if xdg_path.exists() {
+                return Some(xdg_path);
+            }
+        }
+        // Fall back to platform-specific config dir
         dirs::config_dir().map(|p| p.join("nvim-mcp").join("config.toml"))
     }
 
@@ -124,19 +130,4 @@ impl Config {
         Ok(config)
     }
 
-    /// Default patterns when no config is found
-    fn default_patterns() -> PatternsConfig {
-        PatternsConfig {
-            auto: vec![
-                r"^tail -f".to_string(),
-                r"^watch ".to_string(),
-            ],
-            interactive: vec![
-                r"^npm run (dev|start|serve|watch)".to_string(),
-                r"^yarn (dev|start|serve|watch)".to_string(),
-                r"^pnpm (dev|start|serve|watch)".to_string(),
-                r"^docker compose up".to_string(),
-            ],
-        }
-    }
 }

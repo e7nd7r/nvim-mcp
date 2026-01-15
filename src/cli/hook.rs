@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::net::UnixListener;
 
+use super::shell_parser::extract_commands;
 use super::App;
 use crate::ipc::{self, HookResponse};
 use crate::tmux::{TmuxClient, SplitDirection};
@@ -73,21 +74,31 @@ impl App {
     }
 
     /// Match command against configured patterns
+    /// Uses shell parser to extract actual command names (not arguments)
     fn match_command(&self, command: &str) -> MatchResult {
-        // Check AUTO patterns first
+        // Extract command names from the shell string
+        // e.g., "git commit -m 'pass'" -> ["git commit"]
+        // e.g., "echo hi && pass show" -> ["echo hi", "pass show"]
+        let commands = extract_commands(command);
+
+        // Check AUTO patterns against each extracted command
         for pattern in &self.config.patterns.auto {
             if let Ok(re) = Regex::new(pattern) {
-                if re.is_match(command) {
-                    return MatchResult::Auto;
+                for cmd in &commands {
+                    if re.is_match(cmd) {
+                        return MatchResult::Auto;
+                    }
                 }
             }
         }
 
-        // Check INTERACTIVE patterns
+        // Check INTERACTIVE patterns against each extracted command
         for pattern in &self.config.patterns.interactive {
             if let Ok(re) = Regex::new(pattern) {
-                if re.is_match(command) {
-                    return MatchResult::Interactive;
+                for cmd in &commands {
+                    if re.is_match(cmd) {
+                        return MatchResult::Interactive;
+                    }
                 }
             }
         }
