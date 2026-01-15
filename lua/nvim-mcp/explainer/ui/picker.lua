@@ -178,11 +178,14 @@ end
 --- Select the current item
 function M.select_current()
   local item = M.items[M.selected]
-  if item then
+  local on_select = M.on_select -- Save reference before close clears state
+  if item and on_select then
     M.close()
-    if M.on_select then
-      M.on_select(item)
-    end
+    -- Defer on_select to ensure picker window/buffer cleanup is complete
+    -- before creating new layout splits
+    vim.schedule(function()
+      on_select(item)
+    end)
   end
 end
 

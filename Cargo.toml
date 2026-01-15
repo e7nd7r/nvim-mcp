@@ -2,10 +2,17 @@
 name = "nvim-mcp"
 version = "0.1.0"
 edition = "2021"
-description = "MCP server for Neovim integration - exposes nvim commands as tools"
+description = "MCP server for Neovim integration and Claude tmux hook"
+
+[[bin]]
+name = "nvim-mcp"
+path = "src/main.rs"
 
 [dependencies]
-# MCP protocol (same as trelloui)
+# CLI
+clap = { version = "4", features = ["derive"] }
+
+# MCP protocol
 rmcp = { version = "0.9", features = ["server", "macros", "transport-io"] }
 
 # Async runtime
@@ -20,10 +27,24 @@ rmpv = "1"
 
 # Error handling
 color-eyre = "0.6"
+anyhow = "1.0"
 
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# TUI for picker
+ratatui = "0.29"
+crossterm = "0.28"
+
+# Regex for pattern matching
+regex = "1"
+
+# Config directories
+dirs = "5"
+
+# TOML config
+toml = "0.8"
 
 # Embeddings (for chunker experiment)
 raggy = { git = "https://github.com/e7nd7r/raggy", features = ["fastembed"] }

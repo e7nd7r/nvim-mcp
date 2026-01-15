@@ -1,44 +1,33 @@
-//! Neovim MCP Server
+//! nvim-mcp - MCP server and Claude tmux hook
 //!
-//! Entry point for the MCP server that exposes Neovim functionality.
+//! Subcommands:
+//! - mcp: Run the MCP server (stdio transport)
+//! - hook: Claude Code PreToolUse hook
+//! - execute: Run command with approval
+//! - send: Send IPC message
 
-use color_eyre::Result;
-use nvim_mcp::NvimMcpServer;
-use rmcp::ServiceExt;
+use clap::Parser;
+use color_eyre::eyre::Result;
+
+mod cli;
+mod config;
+mod ipc;
+mod tmux;
+
+use cli::{App, Cli, Commands, SendMessage};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     color_eyre::install()?;
 
-    // Set up logging to stderr (stdout is for MCP protocol)
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::from_default_env()
-                .add_directive("nvim_mcp=debug".parse().unwrap()),
-        )
-        .with_writer(std::io::stderr)
-        .init();
+    let cli = Cli::parse();
+    let app = App::new()?;
 
-    tracing::info!("Starting nvim-mcp server");
-    eprintln!("Starting nvim-mcp server with STDIO transport...");
-
-    // Create and serve the MCP server
-    let service = NvimMcpServer::new()
-        .serve(rmcp::transport::stdio())
-        .await
-        .map_err(|e| {
-            tracing::error!(error = %e, "Failed to start MCP server");
-            color_eyre::eyre::eyre!("Failed to start MCP server: {}", e)
-        })?;
-
-    tracing::info!("MCP server started successfully");
-
-    // Wait for service to complete
-    service.waiting().await.map_err(|e| {
-        tracing::error!(error = %e, "MCP server error");
-        color_eyre::eyre::eyre!("MCP server error: {}", e)
-    })?;
-
-    tracing::info!("MCP server shutting down");
-    Ok(())
+    match cli.command {
+        Commands::Mcp => app.run_mcp().await,
+        Commands::Hook => app.run_hook(),
+        Commands::Execute { command } => app.run_execute(&command.join(" ")),
+        Commands::Send { socket, message } => app.run_send(socket, message),
+        Commands::WaitApprove { command, hook_socket } => app.run_wait_approve(command, hook_socket).await,
+    }
 }
